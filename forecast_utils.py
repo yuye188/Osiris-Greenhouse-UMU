@@ -228,6 +228,10 @@ class FoldRunner:
         X = fr[cols].to_numpy("float64")
         xs = StandardScaler().fit(fr.loc[fr.index < S["fit_end"], cols].to_numpy("float64"))
         Xs = xs.transform(X).astype("float32")
+        # inputs that are constant in the fitting period (e.g. a climatic system not yet recorded) carry no
+        # information and their network weights cannot be learned, so they are set to zero
+        const = xs.var_ <= 1e-12
+        Xs[:, const] = 0.0
         ys = StandardScaler().fit(fr.loc[S["fit_idx"], TARGET_COLS].to_numpy("float64"))
         p_fit, p_ev = fr.index.get_indexer(S["fit_idx"]), fr.index.get_indexer(S["eval_idx"])
         out = dict(Xtr=_windows(Xs, p_fit, MAX_LOOKBACK),
@@ -235,7 +239,8 @@ class FoldRunner:
                    Xev=_windows(Xs, p_ev, MAX_LOOKBACK),
                    yev=fr.loc[S["eval_idx"], TARGET_COLS],
                    yev_s=ys.transform(fr.loc[S["eval_idx"], TARGET_COLS].to_numpy("float64")).astype("float32"),
-                   y_scaler=ys, ev_index=S["eval_idx"])
+                   y_scaler=ys, ev_index=S["eval_idx"],
+                   const_cols=[c for c, k in zip(cols, const) if k])
         self._prep[key] = out
         return out
 
