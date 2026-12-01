@@ -1,14 +1,18 @@
-# Greenhouse interior climate — clustering, forecasting, what-if & RL control
+# Greenhouse climate forecasting benchmark — Osiris greenhouse (University of Murcia)
 
-A small analysis pipeline for the Osiris greenhouse (Universidad de Murcia) that
-predicts **interior temperature and humidity** and explores how the greenhouse's
-climatic systems relate to them. It builds on the resampled hourly data already
-in this repo and adds four notebooks plus a shared data-assembly module.
+Code and data of the paper **"Is Seasonal Persistence Hard to Beat? A Benchmark for Greenhouse Climate
+Forecasting"** (submitted to ICDE 2027, Industry and Applications track).
 
-> **Scope.** This README covers the *modelling* part only. Raw-data extraction
-> from InfluxDB and the resampling that produces `inside data resampled/` live in
-> the pre-existing `downloadData.ipynb` and `ResampleClimateDeviceData.ipynb`
-> (see `CLAUDE.md`); those are inputs to this pipeline, not part of it.
+The repository builds a leakage-free hourly dataset from the operational logs of an experimental
+greenhouse (interior sensors, event logs of 13 climatic systems, exterior weather station and an
+archived day-ahead weather forecast), and evaluates 14 tabular and neural models that predict the
+**interior temperature and relative humidity at +1, +6 and +12 h**. Every model is compared with
+**persistence** and **seasonal persistence** on four rolling-origin folds, with Diebold–Mariano tests
+that account for the dependence between hourly errors.
+
+> **Scope.** This README describes the files used in the paper. The other notebooks, scripts and data
+> folders (see [Other files](#other-files-future-experiments)) belong to later experiments and are not
+> needed to reproduce the paper.
 
 ---
 
@@ -16,215 +20,199 @@ in this repo and adds four notebooks plus a shared data-assembly module.
 
 | Objective | Where |
 |---|---|
-| Group hours into recurring **operating states** ("what goes together") | `01.clustering.ipynb` |
-| **Forecast** interior temperature *and* humidity at **+1 h / +6 h / +12 h** | `02. prediction models.ipynb` |
-| **What-if / sensitivity**: how a climatic system moves T & H, and which settings reach a target | `03. what-if control.ipynb` |
-| **Automatic control**: a basic RL (Q-learning) agent that picks a system to run each hour | `04.RL control.ipynb` |
+| Assemble one hourly table from all data sources, without using future values | `greenhouse_dataset.py` |
+| Group hours into recurring **greenhouse states** (one-hot input of feature sets 4 and 5) | `01.clustering.ipynb` |
+| **Single-split analysis** (fold 4): feature sets 1–5 and the oracle, importance of the climatic systems, actuator confounding diagnostic | `02. prediction models.ipynb` |
+| **Rolling-origin analysis** (four folds, main results of the paper): models against the baselines, ranking stability, value of the forecast and of each weather variable, VPD events, cost | `02b. rolling origin.ipynb` + `forecast_utils.py` |
+| Tables with the numbers reported in the paper | `paper/tables/` |
 
-Everything is *multi-objective* (temperature **and** humidity together) and
-*multi-horizon*. Predictions target the **centre** sensors (`temp_centro`,
-`hum_centro`) as the representative greenhouse climate.
+The targets are the **center** sensors (`temp_centro`, `hum_centro`) at +1, +6 and +12 h (six targets).
 
 ---
 
 ## Files
 
 ```
-greenhouse_dataset.py          Shared module — assembles one tidy hourly table
-01.clustering.ipynb            Step 1: KMeans operating states (k = 8)
-02. prediction models.ipynb    Step 2: multi-output / multi-horizon forecasting
-03. what-if control.ipynb      Step 3: actuator sensitivity + target search
-04.RL control.ipynb            Step 4: model-based Q-learning controller (demo)
-model data/                    Generated outputs (see below)
-├── clusters.csv               Cluster label per hour  (written by notebook 1)
-├── cluster_model.joblib       Fitted scaler + KMeans   (written by notebook 1)
-└── rl_policy.csv              Learned state->action policy (written by notebook 4)
+greenhouse_dataset.py          Shared module: builds the hourly table, targets and forecast-horizon inputs
+forecast_utils.py              Shared module for notebook 02b: folds, feature sets, models, baselines, DM tests,
+                               block bootstrap and the pairwise DM diagram
+01.clustering.ipynb            Greenhouse states (k-means, k = 8)
+02. prediction models.ipynb    Single-split analysis (fold 4)
+02b. rolling origin.ipynb      Rolling-origin analysis (four folds), main results of the paper
+paper/
+└── tables/                    CSV tables written by notebooks 02 and 02b (see below)
+model data/
+├── clusters.csv               Cluster label per hour (notebook 01)
+├── cluster_model.joblib       Fitted scaler + k-means (notebook 01)
+├── predictions_cache.joblib   Predictions of notebook 02 (reloaded instead of retraining)
+└── rolling_origin/            One cache file per fold and analysis (notebook 02b)
 ```
 
-Data consumed (already in the repo):
+Data used by the paper:
 
 ```
-inside data resampled/   interior climate sensors + climatic-system actuators (hourly)
-outside data/            exterior weather station (raw, resampled in the module)
-forecast data/           Open-Meteo hourly forecast
+inside data resampled/   interior sensors (hourly means) and climatic systems (minutes of operation per hour)
+outside data/            exterior weather station (raw, resampled to hourly in greenhouse_dataset.py)
+forecast data/           Open-Meteo Previous Runs archive (ECMWF IFS), day-ahead forecast (previous_day1)
 ```
+
+The raw interior logs are in `inside data/`. They were downloaded with `downloadData.ipynb` and
+resampled to `inside data resampled/` with `ResampleClimateDeviceData.ipynb`.
 
 ---
 
 ## Setup
 
-Python 3.10+. Install the pinned dependencies (the versions the notebooks were
-verified against, so the seeded results reproduce exactly):
+Python 3.10+ with:
 
 ```bash
-pip install -r requirements.txt
+pip install numpy pandas scipy scikit-learn tensorflow keras-tuner matplotlib joblib ipython
 ```
 
-If your system Python blocks `pip` (PEP 668, "externally-managed
-environment"), install into a virtual environment that inherits the system
-scientific stack, and register it as a Jupyter kernel:
-
-```bash
-python3 -m venv --system-site-packages ~/.venvs/greenhouse
-~/.venvs/greenhouse/bin/pip install -r requirements.txt
-~/.venvs/greenhouse/bin/python -m ipykernel install --user \
-    --name greenhouse --display-name "Python (greenhouse)"
-```
-
-Then pick **Python (greenhouse)** as the kernel in Jupyter / VS Code.
-
-(`plotly` is **not** required — these notebooks plot with matplotlib. The
-extraction notebooks need extra packages; see the commented section in
-`requirements.txt`.)
+The notebooks fix every random seed (`random_state=0` and seeds 0, 1, 2 for the neural networks), so the
+tabular results reproduce exactly. Neural network results can differ slightly across TensorFlow
+versions and hardware.
 
 ---
 
 ## How to run
 
-Run the notebooks **in order** — notebook 1 writes the cluster labels that
-notebooks 2 and 3 consume:
-
-```bash
-jupyter lab      # then run 1 → 2 → 3 → 4, "Restart & Run All"
-```
-
-Everything is seeded (`random_state=0`), so results reproduce exactly. To run
-non-interactively:
+Run the notebooks **in order**. Notebook 01 writes the cluster labels used by notebook 02, and notebook
+02b refits its own clusters in each fold.
 
 ```bash
 jupyter nbconvert --to notebook --execute --inplace "01.clustering.ipynb"
 jupyter nbconvert --to notebook --execute --inplace "02. prediction models.ipynb"
-jupyter nbconvert --to notebook --execute --inplace "03. what-if control.ipynb"
-jupyter nbconvert --to notebook --execute --inplace "04.RL control.ipynb"
+jupyter nbconvert --to notebook --execute --inplace "02b. rolling origin.ipynb"
 ```
 
-Notebook 4 is self-contained (it does not read notebooks 1–3's outputs) but is
-compute-heavy: tabular Q-learning runs tens of thousands of one-step simulator
-predictions, so a full execute takes ~25–30 min. Notebooks 1 and 3 run in seconds;
-notebook 2 takes hours on CPU (see section 2 below).
+- Notebook 01 runs in seconds.
+- Notebooks 02 and 02b take several hours on a CPU. Both keep their results in `model data/` and reload
+  them when the configuration has not changed. In 02b, set `RO_RERUN = True` to retrain every fold.
+- `GH_SMOKE=1` runs notebook 02b with a minimal budget to check the pipeline end to end (the numbers are
+  not meaningful, and the results go to `model data/rolling_origin_smoke/`).
 
 ---
 
-## The shared module (`greenhouse_dataset.py`)
+## The shared modules
 
-One function assembles the whole feature table; the notebooks never re-implement
-the merge:
+### `greenhouse_dataset.py`
 
-- `build_hourly_dataset()` — merges every interior sensor, every actuator, the
-  exterior station (resampled to hourly) and the Open-Meteo forecast (shifted
-  −2 h to match local time) onto one regular hourly index. Actuator gaps → `0`
-  (device off / not installed); short continuous-sensor gaps → time-interpolated.
-- `add_actuator_history(df)` — adds rolling 3 h / 6 h "minutes run" per actuator
-  (`act_*_r3`, `act_*_r6`), because thermal/humidity inertia means *recent*
-  operation matters, not just the current hour.
-- `make_targets(df)` — builds the future targets by shifting `temp_centro` /
-  `hum_centro` back by each horizon.
-- `ACTIVE_START = "2026-04-24"` — first hour at which *all* climatic systems are
-  online; the forecasting/what-if notebooks scope to this so the systems are
-  present in both train and test.
+- `build_hourly_dataset()` merges every interior sensor, every climatic system, the exterior station and
+  the forecast on one hourly index. The value of hour `t` summarizes the interval `[t, t+1)`. Gaps of up
+  to 3 h in continuous signals are filled with the last available observation (forward fill only, so no
+  value is filled from a later time). Longer gaps stay missing and those hours are not used. A climatic
+  system without records in an hour is set to 0 min.
+- `add_actuator_history()` adds the operating minutes summed over the last 3 h and 6 h.
+- `make_targets()` builds the targets at +1, +6 and +12 h.
+- `make_forecast_horizon_features()` adds, for each forecast variable and horizon `h`, the forecast for
+  `t+h` issued the day before, which is known at `t`.
+- `ACTIVE_START = "2026-04-24"`: first hour with all climatic systems recorded.
 
-Two things it fixes at the source:
+### `forecast_utils.py`
 
-- **Sentinel cleaning.** The exterior files use `-999999` as a "no-data" code.
-  `outside data/Radiación_solar_global_0.csv` is **100 % sentinel** (a dead
-  channel) and is dropped; stray spikes in the other files are masked. (The
-  original repo notebooks do not clean these.)
-- **No leakage.** Every feature is known at prediction time (current sensors,
-  actuators, exterior weather, the *forecast*, the cluster label). Targets are
-  strictly future values.
+Reproduces the protocol of notebook 02 with the split as an argument, so the same code runs on the four
+folds: the five nested feature sets and the oracle, the common set of prediction times (24 h of complete
+history), the two fitting stages (selection on validation, refit on the outer training period), the
+tabular grids and the KerasTuner search of the neural networks, the persistence baselines, the DM test
+with HAC variance and HLN correction, the circular block bootstrap and the pairwise DM diagram.
 
 ---
 
-## Method & key results
+## Where each result of the paper comes from
 
-### 1 — Clustering (operating states)
+Unless stated otherwise, the numbers come from notebook **02b** (rolling-origin analysis, 827 test hours
+of the four folds, feature set 5).
 
-Each hour is described by its interior climate + actuator activity + exterior
-weather + time of day, standardised, then **KMeans with k = 8**. `k` was chosen
-for *control granularity and interpretability*, not the raw silhouette (which
-prefers 2–3 coarse buckets). Each state gets a profile (typical T/H + the
-actuator pattern that accompanies it), and a `nearest_state(T, H)` helper maps a
-desired climate to the closest state.
+| Paper | Notebook section | Output |
+|---|---|---|
+| Fig. 1(a, b) greenhouse and data flow | drawn by hand | `paper/IEEE_Conference_Template/figures/data_sources.drawio` |
+| Fig. 1(c) data overview | 02b, 2b.1d | `figures/data_series.pdf` |
+| Table II, folds and test-window conditions | 02b, 2b.1 and 2b.19 | `rolling_origin_window_stats.csv` |
+| Table III, models against the baselines | 02b, 2b.5 | `rolling_origin_models_vs_persistence.csv` |
+| Table III, cost and size | 02b, 2b.12 | `rolling_origin_timing.csv`, `rolling_origin_model_size.csv` |
+| Pooled loss against the reference, intervals | 02b, 2b.16 and 2b.20 | `rolling_origin_pooled_vs_reference.csv`, `rolling_origin_pooled_ci.csv` |
+| Ranking stability (Kendall's W, Spearman) | 02b, 2b.6 | printed in the notebook |
+| History length selected | 02b, 2b.13 | `rolling_origin_selected_L.csv` |
+| Fig. 2, pairwise DM diagram | 02b, 2b.8 | `figures/dm_diagram_rolling_all.pdf` |
+| Table IV, value of the day-ahead forecast | 02b, 2b.7 | `rolling_origin_forecast_ablation.csv` |
+| Table V, each weather variable (tabular) | 02b, 2b.9 and 2b.15 | `rolling_origin_weather_variables*.csv`, `rolling_origin_weather_matched*.csv` |
+| Table V, each weather variable (networks) | 02b, 2b.10 | `rolling_origin_weather_variables_nn*.csv` |
+| Sensitivity to the selection criterion | 02b, 2b.14 | `rolling_origin_selection_criterion_*.csv` |
+| Fig. 4 and RQ4, VPD and critical events | 02b, 2b.11 | `rolling_origin_vpd_vs_persistence.csv`, `rolling_origin_vpd_events.csv`, `figures/vpd_events.pdf` |
+| Feature sets 1–5 and the oracle (single split) | 02, 2.15b | `feature_sets_oracle_relative_mae.csv` |
+| Single-split DM tests (e.g. GRU against the reference) | 02, 2.17b | `models_vs_persistence.csv` |
+| Fig. 3, actuator confounding, importance | 02, 2.12–2.12c | `figures/actuator_confounding.pdf` |
 
-### 2 — Forecasting
+Tables are in `paper/tables/` and figures in `paper/IEEE_Conference_Template/figures/`.
 
-Ridge / Random Forest / HistGradientBoosting and LSTM / GRU / a compact attention
-block / MLP, each in a *t only* and a *history* variant, multi-output over the 6
-targets, compared with **persistence** and **seasonal (same hour yesterday)
-persistence**. One protocol for every model:
+**Model names in the rolling-origin tables.** The current-hour version of a tabular model has no suffix
+(`Ridge`) and its history version is `Ridge (hist)`. For the neural networks, the current-hour version
+is `LSTM (t only)` and the history version has no suffix (`LSTM`).
 
-- chronological **inner train → validation → test** split with a **12 h embargo**
-  at both boundaries (`get_splits()` in `greenhouse_dataset.py`, shared with
-  notebook 1); scalers and cluster labels are fit on the training portion of each
-  stage (`cluster_sel` for selection, `cluster` for the final refit);
-- one common set of anchor hours with a complete, gap-free 24 h history (windows
-  that would cross a data gap are discarded, not interpolated);
-- selection by mean CVRMSE **in original units** on the same validation dates for
-  all model families; the history length is selected from {3, 6, 12, 24} h, with
-  a full sensitivity curve in 2.7n; the winner is refit on the full outer train;
-- the main model is chosen on validation and only reported on test; neural models
-  are reported as mean ± std over 5 seeds; the main differences carry paired
-  24 h block-bootstrap 95 % CIs;
-- an ablation ladder (*no actuators → + current → + history → + cluster → +
-  day-ahead forecast*) and deployment information regimes (*snapshot /
-  historical / NWP / oracle*, with NWP and oracle on matched weather variables).
+### `rolling_origin_vpd_events.csv`
 
-Interpretation is printed from each run's numbers (importance shares, CIs) rather
-than hard-coded. Notebook 2 is compute-heavy (KerasTuner search × 4 neural
-architectures × 2 variants × 5 rungs, plus 3 regimes and 5-seed refits); set
-`GH_SMOKE=1` for a quick reduced-budget dry run.
+Detection of critical VPD events by every method, over the test hours of the four folds. The VPD is
+computed with the Tetens equation from the temperature and humidity forecasts of feature set 5. An
+**alarm** is raised for a target hour when the VPD forecast made `h` hours earlier crosses the threshold.
+One row per event, method and horizon.
 
-### 3 — What-if / sensitivity ⚠️
+| Column | Meaning |
+|---|---|
+| `event` | `high` (VPD above 1.6 kPa, water stress) or `low` (below 0.4 kPa, excess humidity) |
+| `forecast` | method: `persistence`, `seasonal persistence` or one of the 14 models |
+| `horizon (h)` | 1, 6 or 12 |
+| `n_hours` | observed critical hours among the target hours |
+| `Precision (h)`, `Recall (h)`, `F1 (h)` | hourly detection of the critical hours by the alarms |
+| `False-alarm rate (h)` | share of non-critical hours with an alarm |
+| `AUPRC (h)` | area under the precision–recall curve, using the VPD forecast as a score (no threshold) |
+| `n_episodes` | observed critical episodes: runs of consecutive critical hours within a fold |
+| `episode recall` | share of episodes with at least one alarm ("episodes with an alarm" in the paper) |
+| `onset hit rate` | share of episodes whose first hour was alarmed ("episodes with onset alarmed", i.e. anticipated) |
+| `alarm episodes` | runs of consecutive alarmed hours |
+| `false alarm episodes` | alarm runs that contain no critical hour |
+| `episode precision` | share of alarm runs that contain at least one critical hour |
 
-Treats actuators as knobs: change one, hold everything else fixed, read the
-predicted T/H; plus a target-search that ranks settings by how close they land to
-a desired climate.
+Notes:
 
-**Important honesty caveat.** This data is **observational** — the systems were
-switched on *in response to* the climate (fog, shade screens and the recirculator
-correlate **+0.76 to +0.78** with interior temperature). So the model learns
-"screen-on ↔ hot", and the sensitivity sweeps come out flat or even wrong-signed.
-**The independent causal effect of the actuators is not identifiable from this
-data**, and the notebook diagnoses this openly. Use it as an accurate
-**forecaster + advisory**, not a calibrated controller.
-
-To obtain trustworthy control effects you would need one of:
-1. **Controlled tests** — deliberately vary one setting under similar weather;
-2. a **physical / energy-balance model** calibrated to the sensors;
-3. **causal-inference** methods (e.g. conditioning on the control rules in
-   `inside data/rules/`).
-
-### 4 — Automatic control with Reinforcement Learning ⚠️
-
-Frames regulation as a Markov decision process and solves it with **tabular
-Q-learning**. The **environment** is a one-step (+1 h) simulator trained here
-(temp MAE ≈ 0.68 °C / CVRMSE 0.033, humidity ≈ 2.1 % / 0.040), stepped forward
-while **real exterior weather is replayed** from history. **State** = interior
-temperature band × humidity band × daypart (80 discrete states); **actions** =
-six interpretable macro-presets (`passive`, `heat`, `ventilate`, `fog_cool`,
-`shade+vent`, `recirculate`); **reward** = closeness to a 24 °C / 65 % RH
-setpoint. The learned policy is saved to `model data/rl_policy.csv` as a
-readable state → action table.
-
-**This is a demonstration of the RL machinery, not a deployable controller —
-and the results show exactly why.** The agent converges and produces a policy,
-but on unseen simulated days it only matches the *do-nothing* baseline (combined
-cost 3.09 vs 3.11 passive, 2.98 always-ventilate) and trails a simple 1-step
-MPC reference (2.68); its policy table even contains physically wrong choices
-(e.g. `heat` at 26–29 °C). The reason is the **same confounding as notebook 3**:
-the agent optimises a world-model built from observational data where the
-systems ran *because* it was hot, so it receives weak/wrong-signed gradients.
-The fix is identical — replace the simulator with one built from **controlled
-tests** or a **calibrated energy-balance model**; the RL code above it does not
-change.
+- Episodes are found fold by fold on the clock of the target hours, so an episode does not continue
+  across a fold boundary. An episode already underway at the start of a test window begins at its first
+  hour in that window.
+- The number of anticipated episodes is `onset hit rate × n_episodes`. For example, Ridge regression at
+  +6 h anticipated 0.5625 × 16 = 9 of the 16 low-VPD episodes, against 7 for seasonal persistence.
+- The episode counts differ slightly between horizons (36 to 38 high-VPD episodes) because the target
+  hours of each horizon are shifted by `h`.
+- For the neural networks, the metrics are computed for each of the three seeds and averaged, so their
+  counts are not whole numbers.
 
 ---
 
-## Limitations & next steps
+## Main results
 
-- Scoping to the active period (~1,900 hours) gives a summer-only test window —
-  less seasonal diversity is the price of a fair test for the actuators.
-- Biggest likely accuracy gain not yet done: **lagged / rolling climate**
-  features (temperature 1–3 h ago, 3 h means).
-- Consider `TimeSeriesSplit` cross-validation + hyper-parameter tuning, and
-  modelling the three sensor positions (alta/centro/baja) jointly.
+- At +1 h, Ridge and HistGB reduce the temperature MAE of persistence by 31–40 %. At +6 and +12 h, no
+  model is significantly better than seasonal persistence for any single target.
+- Over the six targets, only HistGB is significantly better than both baselines: 28 % lower pooled loss
+  than seasonal persistence (robust to the HAC bandwidth) and 16 % lower than the better baseline of each
+  target (significant only with 12 lags).
+- A tabular model ranks first in every fold, but the ranking changes between folds (Kendall's W = 0.59),
+  so a single test period would have given a different ranking.
+- The day-ahead forecast reduces the MAE of Ridge and HistGB by 13–32 % at +6 and +12 h. The records of
+  the climatic systems add little, because the systems are operated in response to the climate that the
+  sensors already measure (the data are observational, so their causal effect is not identifiable).
+- Ridge regression anticipates low-VPD episodes more often than seasonal persistence, but not high ones.
+
+---
+
+## Other files (future experiments)
+
+The following files are **not used in the paper**. They contain data and code for later experiments on
+the control of the climatic systems:
+
+- `03. what-if control.ipynb`, `04.RL control.ipynb`, `06.RL interventional.ipynb`, `campaign_rl.py`:
+  what-if analysis and reinforcement-learning control.
+- `climate devices experiments data/`, `climateDevicesExperiments.ipynb`, `checkExperimentsData.ipynb`,
+  `checkExperimentsProtocol.ipynb`, `protocol_check.py`, `rule_audit.py`, `fase_D_programa.csv`,
+  `Reglas a repetir BD.xlsx`: data and protocol of the experiments in which the climatic systems are
+  operated on randomized schedules, to estimate their causal effect.
+- `predictTemperature.ipynb`, `verificacion_hallazgos-i.ipynb`, `validate_final_plots.py`: earlier
+  exploratory analyses.

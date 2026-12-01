@@ -1,0 +1,9 @@
+fold,criterion,model,feature set,test pooled loss,rank on test (of 14 models),rank corr. of the criteria
+fold 1,CVRMSE (paper),Ridge,+ day-ahead forecast,1.045904623999414,8,0.9627805145046523
+fold 1,relative MAE,Ridge,+ day-ahead forecast,1.045904623999414,8,0.9627805145046523
+fold 2,CVRMSE (paper),HistGB (hist),+ day-ahead forecast,0.8206359466391229,2,0.9901477832512315
+fold 2,relative MAE,HistGB (hist),+ day-ahead forecast,0.8206359466391229,2,0.9901477832512315
+fold 3,CVRMSE (paper),HistGB (hist),+ day-ahead forecast,0.9878618566514474,2,0.9759168035030105
+fold 3,relative MAE,HistGB (hist),+ day-ahead forecast,0.9878618566514474,2,0.9759168035030105
+fold 4,CVRMSE (paper),Ridge,+ day-ahead forecast,0.8590294607031563,3,0.9523809523809524
+fold 4,relative MAE,Ridge,+ day-ahead forecast,0.8590294607031563,3,0.9523809523809524
